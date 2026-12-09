@@ -23,13 +23,20 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import SearchIcon from '@mui/icons-material/Search';
 import FilterAltOffRoundedIcon from '@mui/icons-material/FilterAltOffRounded';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 
 import { useAdmin } from '../context/AdminContext';
 import PageHeader from '../components/common/PageHeader';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
+import UpcBarcode from '../components/common/UpcBarcode';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { formatCurrency, getDiscountedPrice, getStockStatus } from '../utils/formatters';
+import { generateUpcACode, isValidUpcA, sanitizeUpcInput, formatUpcADisplay } from '../utils/upcA';
 
 const PRESET_PRODUCT_IMAGES = [
   {
@@ -53,6 +60,7 @@ const PRESET_PRODUCT_IMAGES = [
 const EMPTY_FORM = {
   name: '',
   sku: '',
+  barcode: '',
   categoryId: '',
   subcategoryId: '',
   unit: '500 g',
@@ -72,6 +80,7 @@ const Products = () => {
     addProduct,
     updateProduct,
     deleteProduct,
+    showToast,
   } = useAdmin();
 
   const [search, setSearch] = useState('');
@@ -89,6 +98,7 @@ const Products = () => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [barcodeTarget, setBarcodeTarget] = useState(null);
 
   const categoryMap = useMemo(() => {
     const map = {};
@@ -110,6 +120,7 @@ const Products = () => {
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
+        (p.barcode || '').includes(q) ||
         (categoryMap[p.categoryId] || '').toLowerCase().includes(q);
       const matchesCategory = categoryFilter === 'all' || p.categoryId === categoryFilter;
       const matchesStatus = statusFilter === 'all' || p.status === statusFilter;
@@ -123,7 +134,12 @@ const Products = () => {
     const firstCat = categories[0]?.id || '';
     const firstSub = subcategories.find((s) => s.categoryId === firstCat)?.id || '';
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, categoryId: firstCat, subcategoryId: firstSub });
+    setForm({
+      ...EMPTY_FORM,
+      barcode: generateUpcACode(),
+      categoryId: firstCat,
+      subcategoryId: firstSub,
+    });
     setErrors({});
     setDialogOpen(true);
   };
@@ -133,6 +149,7 @@ const Products = () => {
     setForm({
       name: product.name,
       sku: product.sku,
+      barcode: product.barcode || generateUpcACode(),
       categoryId: product.categoryId,
       subcategoryId: product.subcategoryId || '',
       unit: product.unit,
@@ -151,6 +168,9 @@ const Products = () => {
     const next = {};
     if (!form.name.trim()) next.name = 'Product name is required';
     if (!form.sku.trim()) next.sku = 'SKU code is required';
+    if (!isValidUpcA(form.barcode)) {
+      next.barcode = 'Enter a valid 12-digit UPC-A barcode (or click Generate)';
+    }
     if (!form.categoryId) next.categoryId = 'Select a category';
     if (!form.unit.trim()) next.unit = 'Pack size / unit is required';
     if (form.price === '' || Number(form.price) <= 0) next.price = 'Enter a valid price > 0';
@@ -167,6 +187,7 @@ const Products = () => {
     const payload = {
       name: form.name.trim(),
       sku: form.sku.trim().toUpperCase(),
+      barcode: sanitizeUpcInput(form.barcode),
       categoryId: form.categoryId,
       subcategoryId: form.subcategoryId,
       unit: form.unit.trim(),
@@ -183,6 +204,53 @@ const Products = () => {
       addProduct(payload);
     }
     setDialogOpen(false);
+  };
+
+  const handleDownloadBarcodeSvg = (product) => {
+    const svgEl = document.getElementById('upc-sticker-svg');
+    if (!svgEl) return;
+    const serializer = new XMLSerializer();
+    const source = serializer.serializeToString(svgEl);
+    const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${product.sku}-${product.barcode}-upca.svg`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded UPC-A SVG for ${product.sku}.`, 'success');
+  };
+
+  const handlePrintBarcodeLabel = (product) => {
+    const svgEl = document.getElementById('upc-sticker-svg');
+    if (!svgEl) return;
+    const sellingPrice = getDiscountedPrice(product.price, product.discount);
+    const printWin = window.open('', '_blank', 'width=420,height=340');
+    if (!printWin) return;
+    printWin.document.write(`
+      <html>
+        <head>
+          <title>${product.sku} - UPC-A Label</title>
+          <style>
+            body { font-family: Inter, Arial, sans-serif; display: flex; justify-content: center; padding: 24px; }
+            .label { border: 1.5px solid #252525; border-radius: 8px; padding: 14px 18px; width: 290px; text-align: center; }
+            .title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+            .meta { font-size: 12px; color: #555; margin-bottom: 10px; }
+            .price { font-size: 15px; font-weight: 800; color: #800000; margin-bottom: 8px; }
+          </style>
+        </head>
+        <body>
+          <div class="label">
+            <div class="title">${product.name}</div>
+            <div class="meta">${product.sku} · ${product.unit}</div>
+            <div class="price">MRP ${formatCurrency(sellingPrice)}</div>
+            ${svgEl.outerHTML}
+          </div>
+          <script>window.onload = () => { window.print(); }</script>
+        </body>
+      </html>
+    `);
+    printWin.document.close();
   };
 
   const resetFilters = () => {
@@ -219,6 +287,21 @@ const Products = () => {
       flex: 0.9,
       minWidth: 155,
       valueGetter: (value) => categoryMap[value] || 'Uncategorized',
+    },
+    {
+      field: 'barcode',
+      headerName: 'UPC-A Barcode',
+      width: 158,
+      renderCell: (params) => (
+        <Tooltip title="Click to preview & print UPC-A sticker">
+          <Box
+            onClick={() => setBarcodeTarget(params.row)}
+            sx={{ cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+          >
+            <UpcBarcode value={params.value} compact />
+          </Box>
+        </Tooltip>
+      ),
     },
     {
       field: 'price',
@@ -285,11 +368,20 @@ const Products = () => {
     {
       field: 'actions',
       headerName: 'Actions',
-      width: 110,
+      width: 135,
       sortable: false,
       filterable: false,
       renderCell: (params) => (
         <Box sx={{ display: 'flex', gap: 0.5 }}>
+          <Tooltip title="UPC-A Label">
+            <IconButton
+              size="small"
+              onClick={() => setBarcodeTarget(params.row)}
+              sx={{ color: '#5C001F', '&:hover': { bgcolor: '#FDF2F2' } }}
+            >
+              <QrCode2OutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Edit Product">
             <IconButton
               size="small"
@@ -337,7 +429,7 @@ const Products = () => {
           >
             <TextField
               size="small"
-              placeholder="Search by name, SKU, or category..."
+              placeholder="Search by name, SKU, UPC-A barcode, or category..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -500,6 +592,54 @@ const Products = () => {
               />
             </Box>
 
+            <Box
+              sx={{
+                p: 1.5,
+                borderRadius: '8px',
+                bgcolor: '#FAF8F8',
+                border: '1px solid #EAEAEA',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexDirection: { xs: 'column', sm: 'row' },
+                  gap: 1.5,
+                  alignItems: { sm: 'flex-start' },
+                }}
+              >
+                <Box sx={{ flex: 1, width: '100%' }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="UPC-A Barcode (12 digits) *"
+                    placeholder="e.g. 725272730706"
+                    value={form.barcode}
+                    onChange={(e) => setForm({ ...form, barcode: sanitizeUpcInput(e.target.value) })}
+                    error={Boolean(errors.barcode)}
+                    helperText={errors.barcode || 'Standard 12-digit GS1 UPC-A with check digit'}
+                    InputProps={{
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <Button
+                            size="small"
+                            startIcon={<AutoAwesomeOutlinedIcon sx={{ fontSize: 15 }} />}
+                            onClick={() => setForm({ ...form, barcode: generateUpcACode() })}
+                            sx={{ py: 0.25, px: 1, fontSize: '0.73rem' }}
+                          >
+                            Generate
+                          </Button>
+                        </InputAdornment>
+                      ),
+                    }}
+                  />
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                  <UpcBarcode value={form.barcode} height={36} />
+                </Box>
+              </Box>
+            </Box>
+
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
               <TextField
                 select
@@ -603,6 +743,92 @@ const Products = () => {
             {editingId ? 'Save Changes' : 'Create Product'}
           </Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Blinkit-style UPC-A Product Sticker Preview Dialog */}
+      <Dialog
+        open={Boolean(barcodeTarget)}
+        onClose={() => setBarcodeTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        {barcodeTarget && (
+          <>
+            <DialogTitle sx={{ fontWeight: 700, borderBottom: '1px solid #EAEAEA' }}>
+              Product UPC-A Barcode Label
+            </DialogTitle>
+            <DialogContent sx={{ pt: '20px !important' }}>
+              <Box
+                sx={{
+                  border: '1px solid #EAEAEA',
+                  borderTop: '4px solid #800000',
+                  borderRadius: '10px',
+                  p: 2.25,
+                  textAlign: 'center',
+                  backgroundColor: '#FFFFFF',
+                }}
+              >
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                  {barcodeTarget.name}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#6B6262', display: 'block', mb: 1 }}>
+                  {barcodeTarget.sku} · {barcodeTarget.unit} ·{' '}
+                  <strong style={{ color: '#800000' }}>
+                    {formatCurrency(getDiscountedPrice(barcodeTarget.price, barcodeTarget.discount))}
+                  </strong>
+                </Typography>
+
+                <Box sx={{ my: 1.5, display: 'flex', justifyContent: 'center' }}>
+                  <UpcBarcode value={barcodeTarget.barcode} height={54} svgId="upc-sticker-svg" />
+                </Box>
+
+                <Typography variant="caption" className="tabular-nums" sx={{ color: '#5C001F', fontWeight: 600 }}>
+                  UPC-A: {formatUpcADisplay(barcodeTarget.barcode)}
+                </Typography>
+              </Box>
+            </DialogContent>
+            <DialogActions
+              sx={{
+                px: 3,
+                py: 2,
+                borderTop: '1px solid #EAEAEA',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+              }}
+            >
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<ContentCopyRoundedIcon fontSize="small" />}
+                onClick={() => {
+                  navigator.clipboard?.writeText(barcodeTarget.barcode);
+                  showToast(`Copied UPC-A ${barcodeTarget.barcode}`, 'info');
+                }}
+              >
+                Copy
+              </Button>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<DownloadRoundedIcon fontSize="small" />}
+                  onClick={() => handleDownloadBarcodeSvg(barcodeTarget)}
+                >
+                  SVG
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  startIcon={<PrintOutlinedIcon fontSize="small" />}
+                  onClick={() => handlePrintBarcodeLabel(barcodeTarget)}
+                >
+                  Print
+                </Button>
+              </Box>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
 
       <ConfirmDialog

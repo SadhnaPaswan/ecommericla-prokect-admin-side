@@ -40,13 +40,21 @@ const ORDER_TABS = ['All', 'New', 'Processing', 'Out for Delivery', 'Delivered',
 const ORDER_STATUSES = ['New', 'Processing', 'Out for Delivery', 'Delivered', 'Cancelled'];
 
 const Orders = () => {
-  const { orders, deliveryPartners, updateOrderStatus, assignDeliveryPartner } = useAdmin();
+  const { orders, products, deliveryPartners, updateOrderStatus, assignDeliveryPartner } = useAdmin();
 
   const [tab, setTab] = useState('All');
   const [search, setSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 5 });
+
+  const productBarcodeMap = useMemo(() => {
+    const map = {};
+    products.forEach((p) => {
+      map[p.id] = p.barcode;
+    });
+    return map;
+  }, [products]);
 
   const resetPage = () => {
     setPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
@@ -390,6 +398,7 @@ const Orders = () => {
                   <TableHead sx={{ bgcolor: '#FAF7F7' }}>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 700 }}>Item</TableCell>
+                      <TableCell sx={{ fontWeight: 700 }}>UPC-A</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>Unit Price</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>Qty</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>Line Total</TableCell>
@@ -399,6 +408,11 @@ const Orders = () => {
                     {selectedOrder.items.map((item, idx) => (
                       <TableRow key={idx}>
                         <TableCell>{item.name}</TableCell>
+                        <TableCell>
+                          <Typography variant="caption" className="tabular-nums" sx={{ color: '#5C001F', fontWeight: 600 }}>
+                            {productBarcodeMap[item.productId] || '—'}
+                          </Typography>
+                        </TableCell>
                         <TableCell align="right">{formatCurrency(item.price)}</TableCell>
                         <TableCell align="right">{item.qty}</TableCell>
                         <TableCell align="right" sx={{ fontWeight: 700 }}>

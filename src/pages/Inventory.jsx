@@ -20,16 +20,19 @@ import {
 import { DataGrid } from '@mui/x-data-grid';
 import SearchIcon from '@mui/icons-material/Search';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
+import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined';
 
 import { useAdmin } from '../context/AdminContext';
 import PageHeader from '../components/common/PageHeader';
 import StatCard from '../components/common/StatCard';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
+import UpcBarcode from '../components/common/UpcBarcode';
 import { getStockStatus } from '../utils/formatters';
+import { sanitizeUpcInput, formatUpcADisplay } from '../utils/upcA';
 
 const Inventory = () => {
-  const { products, categories, updateProductStock } = useAdmin();
+  const { products, categories, updateProductStock, showToast } = useAdmin();
 
   const [tab, setTab] = useState('All');
   const [search, setSearch] = useState('');
@@ -37,6 +40,9 @@ const Inventory = () => {
   const [stockQty, setStockQty] = useState('');
   const [reorderLevel, setReorderLevel] = useState('');
   const [error, setError] = useState('');
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanInput, setScanInput] = useState('');
+  const [scanError, setScanError] = useState('');
   const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 6 });
   const [hoveredCard, setHoveredCard] = useState(null);
   const activeCard = hoveredCard || tab;
@@ -85,6 +91,7 @@ const Inventory = () => {
           !q ||
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
+          (p.barcode || '').includes(q) ||
           p.categoryName.toLowerCase().includes(q);
         return matchesTab && matchesSearch;
       });
@@ -110,6 +117,24 @@ const Inventory = () => {
     setEditingItem(null);
   };
 
+  const handleScanLookup = (codeToCheck) => {
+    const clean = sanitizeUpcInput(codeToCheck);
+    if (clean.length !== 12) {
+      setScanError('Enter or scan a valid 12-digit UPC-A barcode.');
+      return;
+    }
+    const matched = products.find((p) => p.barcode === clean);
+    if (!matched) {
+      setScanError(`No SKU mapped to UPC-A ${formatUpcADisplay(clean)}.`);
+      return;
+    }
+    setScanError('');
+    setScanOpen(false);
+    setScanInput('');
+    openUpdateDialog(matched);
+    showToast(`Matched ${matched.name} (${matched.sku}) via UPC-A scan.`, 'info');
+  };
+
   const columns = [
     {
       field: 'name',
@@ -129,6 +154,12 @@ const Inventory = () => {
           </Box>
         </Box>
       ),
+    },
+    {
+      field: 'barcode',
+      headerName: 'UPC-A Barcode',
+      width: 158,
+      renderCell: (params) => <UpcBarcode value={params.value} compact />,
     },
     {
       field: 'categoryName',
@@ -203,8 +234,21 @@ const Inventory = () => {
     <Box>
       <PageHeader
         title="Inventory"
-        subtitle="Track stock levels, low-stock alerts, and restock quantities."
+        subtitle="Track stock levels, scan UPC-A barcodes, and restock quantities."
         breadcrumbs={[{ label: 'Inventory' }]}
+        action={
+          <Button
+            variant="contained"
+            startIcon={<QrCodeScannerOutlinedIcon />}
+            onClick={() => {
+              setScanInput('');
+              setScanError('');
+              setScanOpen(true);
+            }}
+          >
+            Scan UPC-A
+          </Button>
+        }
       />
 
       <Box
@@ -291,13 +335,22 @@ const Inventory = () => {
           <TextField
             size="small"
             fullWidth
-            placeholder="Search SKU, product name, or category..."
+            placeholder="Scan or search UPC-A barcode, SKU, product, or category..."
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
             }}
-            sx={{ mb: 2.5, maxWidth: 420 }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const q = search.trim();
+                const exact = products.find(
+                  (p) => p.barcode === q || p.sku.toLowerCase() === q.toLowerCase()
+                );
+                if (exact) openUpdateDialog(exact);
+              }
+            }}
+            sx={{ mb: 2.5, maxWidth: { xs: '100%', sm: 460 } }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -340,6 +393,12 @@ const Inventory = () => {
                   </Typography>
                 </Box>
               </Box>
+
+              {editingItem.barcode && (
+                <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                  <UpcBarcode value={editingItem.barcode} height={38} />
+                </Box>
+              )}
 
               <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                 {[10, 25, 50, 100].map((qty) => (
@@ -384,6 +443,69 @@ const Inventory = () => {
           </Button>
           <Button onClick={handleStockUpdate} variant="contained">
             Save Stock
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Blinkit-style Scan UPC-A to Restock Dialog */}
+      <Dialog open={scanOpen} onClose={() => setScanOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, borderBottom: '1px solid #EAEAEA' }}>
+          Scan UPC-A Barcode
+        </DialogTitle>
+        <DialogContent sx={{ pt: '20px !important' }}>
+          <Stack spacing={2}>
+            <Typography variant="body2" color="text.secondary">
+              Use a USB/Bluetooth barcode scanner or enter a 12-digit UPC-A code to jump directly to restocking.
+            </Typography>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label="12-digit UPC-A Barcode"
+              placeholder="e.g. 725272730706"
+              value={scanInput}
+              onChange={(e) => {
+                setScanInput(sanitizeUpcInput(e.target.value));
+                setScanError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleScanLookup(scanInput);
+              }}
+              error={Boolean(scanError)}
+              helperText={scanError}
+            />
+
+            {scanInput.length === 12 && (
+              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                <UpcBarcode value={scanInput} height={38} />
+              </Box>
+            )}
+
+            <Box>
+              <Typography variant="caption" sx={{ color: '#6B6262', fontWeight: 600, display: 'block', mb: 0.75 }}>
+                Quick Test Barcodes (click to scan):
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                {products.slice(0, 4).map((p) => (
+                  <Chip
+                    key={p.id}
+                    size="small"
+                    clickable
+                    label={`${p.sku} (${p.barcode})`}
+                    onClick={() => handleScanLookup(p.barcode)}
+                    sx={{ bgcolor: '#FDF2F2', color: '#800000', fontWeight: 600, fontSize: '0.7rem' }}
+                  />
+                ))}
+              </Box>
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #EAEAEA' }}>
+          <Button onClick={() => setScanOpen(false)} variant="outlined" color="inherit">
+            Close
+          </Button>
+          <Button onClick={() => handleScanLookup(scanInput)} variant="contained">
+            Find & Restock
           </Button>
         </DialogActions>
       </Dialog>
