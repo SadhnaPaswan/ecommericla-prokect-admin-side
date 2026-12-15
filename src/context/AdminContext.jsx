@@ -304,6 +304,20 @@ export const AdminProvider = ({ children }) => {
     showToast('Banner visibility updated.', 'info');
   };
 
+  const reorderBanners = (sourceId, targetId) => {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    setBanners((prev) => {
+      const sorted = [...prev].sort((a, b) => a.priority - b.priority);
+      const fromIdx = sorted.findIndex((b) => b.id === sourceId);
+      const toIdx = sorted.findIndex((b) => b.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const [moved] = sorted.splice(fromIdx, 1);
+      sorted.splice(toIdx, 0, moved);
+      return sorted.map((item, idx) => ({ ...item, priority: idx + 1 }));
+    });
+    showToast('Banner slot order updated.', 'success');
+  };
+
   // Notifications
   const markNotificationRead = (id) => {
     setNotifications((prev) =>
@@ -401,6 +415,7 @@ export const AdminProvider = ({ children }) => {
         updateBanner,
         deleteBanner,
         toggleBannerStatus,
+        reorderBanners,
         markNotificationRead,
         markAllNotificationsRead,
         updateAdminProfile,

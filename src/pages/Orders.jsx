@@ -398,7 +398,7 @@ const Orders = () => {
                   <TableHead sx={{ bgcolor: '#FAF7F7' }}>
                     <TableRow>
                       <TableCell sx={{ fontWeight: 700 }}>Item</TableCell>
-                      <TableCell sx={{ fontWeight: 700 }}>UPC-A</TableCell>
+                      <TableCell sx={{ fontWeight: 700 }}>Code 128</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>Unit Price</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>Qty</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 700 }}>Line Total</TableCell>

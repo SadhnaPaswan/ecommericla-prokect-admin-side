@@ -27,9 +27,9 @@ import PageHeader from '../components/common/PageHeader';
 import StatCard from '../components/common/StatCard';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
-import UpcBarcode from '../components/common/UpcBarcode';
+import Code128Barcode from '../components/common/Code128Barcode';
 import { getStockStatus } from '../utils/formatters';
-import { sanitizeUpcInput, formatUpcADisplay } from '../utils/upcA';
+import { sanitizeCode128Input, isValidCode128 } from '../utils/barcode';
 
 const Inventory = () => {
   const { products, categories, updateProductStock, showToast } = useAdmin();
@@ -91,7 +91,7 @@ const Inventory = () => {
           !q ||
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
-          (p.barcode || '').includes(q) ||
+          (p.barcode || '').toLowerCase().includes(q) ||
           p.categoryName.toLowerCase().includes(q);
         return matchesTab && matchesSearch;
       });
@@ -118,21 +118,23 @@ const Inventory = () => {
   };
 
   const handleScanLookup = (codeToCheck) => {
-    const clean = sanitizeUpcInput(codeToCheck);
-    if (clean.length !== 12) {
-      setScanError('Enter or scan a valid 12-digit UPC-A barcode.');
+    const clean = sanitizeCode128Input(codeToCheck).trim();
+    if (!isValidCode128(clean)) {
+      setScanError('Enter or scan a valid Code 128 barcode (min 3 characters).');
       return;
     }
-    const matched = products.find((p) => p.barcode === clean);
+    const matched = products.find(
+      (p) => (p.barcode || '').toLowerCase() === clean.toLowerCase()
+    );
     if (!matched) {
-      setScanError(`No SKU mapped to UPC-A ${formatUpcADisplay(clean)}.`);
+      setScanError(`No product mapped to Code 128 "${clean}".`);
       return;
     }
     setScanError('');
     setScanOpen(false);
     setScanInput('');
     openUpdateDialog(matched);
-    showToast(`Matched ${matched.name} (${matched.sku}) via UPC-A scan.`, 'info');
+    showToast(`Matched ${matched.name} (${matched.sku}) via Code 128 scan.`, 'info');
   };
 
   const columns = [
@@ -157,9 +159,9 @@ const Inventory = () => {
     },
     {
       field: 'barcode',
-      headerName: 'UPC-A Barcode',
-      width: 158,
-      renderCell: (params) => <UpcBarcode value={params.value} compact />,
+      headerName: 'Code 128 Barcode',
+      width: 175,
+      renderCell: (params) => <Code128Barcode value={params.value} compact />,
     },
     {
       field: 'categoryName',
@@ -234,7 +236,7 @@ const Inventory = () => {
     <Box>
       <PageHeader
         title="Inventory"
-        subtitle="Track stock levels, scan UPC-A barcodes, and restock quantities."
+        subtitle="Track stock levels, scan Code 128 barcodes, and restock quantities."
         breadcrumbs={[{ label: 'Inventory' }]}
         action={
           <Button
@@ -246,7 +248,7 @@ const Inventory = () => {
               setScanOpen(true);
             }}
           >
-            Scan UPC-A
+            Scan Code 128
           </Button>
         }
       />
@@ -335,7 +337,7 @@ const Inventory = () => {
           <TextField
             size="small"
             fullWidth
-            placeholder="Scan or search UPC-A barcode, SKU, product, or category..."
+            placeholder="Scan or search Code 128 barcode, SKU, product, or category..."
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -343,9 +345,9 @@ const Inventory = () => {
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                const q = search.trim();
+                const q = search.trim().toLowerCase();
                 const exact = products.find(
-                  (p) => p.barcode === q || p.sku.toLowerCase() === q.toLowerCase()
+                  (p) => (p.barcode || '').toLowerCase() === q || p.sku.toLowerCase() === q
                 );
                 if (exact) openUpdateDialog(exact);
               }
@@ -396,7 +398,7 @@ const Inventory = () => {
 
               {editingItem.barcode && (
                 <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                  <UpcBarcode value={editingItem.barcode} height={38} />
+                  <Code128Barcode value={editingItem.barcode} height={38} />
                 </Box>
               )}
 
@@ -447,25 +449,25 @@ const Inventory = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Blinkit-style Scan UPC-A to Restock Dialog */}
+      {/* Blinkit-style Scan Code 128 to Restock Dialog */}
       <Dialog open={scanOpen} onClose={() => setScanOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 700, borderBottom: '1px solid #EAEAEA' }}>
-          Scan UPC-A Barcode
+          Scan Code 128 Barcode
         </DialogTitle>
         <DialogContent sx={{ pt: '20px !important' }}>
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              Use a USB/Bluetooth barcode scanner or enter a 12-digit UPC-A code to jump directly to restocking.
+              Use a USB/Bluetooth barcode scanner or enter a Code 128 barcode to jump directly to restocking.
             </Typography>
             <TextField
               autoFocus
               fullWidth
               size="small"
-              label="12-digit UPC-A Barcode"
-              placeholder="e.g. 725272730706"
+              label="Code 128 Barcode"
+              placeholder="e.g. BLK-FV-101"
               value={scanInput}
               onChange={(e) => {
-                setScanInput(sanitizeUpcInput(e.target.value));
+                setScanInput(sanitizeCode128Input(e.target.value));
                 setScanError('');
               }}
               onKeyDown={(e) => {
@@ -475,9 +477,9 @@ const Inventory = () => {
               helperText={scanError}
             />
 
-            {scanInput.length === 12 && (
+            {isValidCode128(scanInput) && (
               <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <UpcBarcode value={scanInput} height={38} />
+                <Code128Barcode value={scanInput} height={38} />
               </Box>
             )}
 
@@ -491,9 +493,9 @@ const Inventory = () => {
                     key={p.id}
                     size="small"
                     clickable
-                    label={`${p.sku} (${p.barcode})`}
+                    label={p.barcode}
                     onClick={() => handleScanLookup(p.barcode)}
-                    sx={{ bgcolor: '#FDF2F2', color: '#800000', fontWeight: 600, fontSize: '0.7rem' }}
+                    sx={{ bgcolor: '#FDF2F2', color: '#800000', fontWeight: 600, fontSize: '0.72rem' }}
                   />
                 ))}
               </Box>

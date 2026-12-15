@@ -176,7 +176,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-101',
     sku: 'CC-FV-101',
-    barcode: '725272730706',
+    barcode: 'BLK-FV-101',
     name: 'Organic Alphonso Mangoes (4 pcs)',
     categoryId: 'cat-1',
     subcategoryId: 'sub-1',
@@ -192,7 +192,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-102',
     sku: 'CC-FV-102',
-    barcode: '725272730713',
+    barcode: 'BLK-FV-102',
     name: 'Fresh Hass Avocados Imported',
     categoryId: 'cat-1',
     subcategoryId: 'sub-1',
@@ -208,7 +208,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-103',
     sku: 'CC-FV-103',
-    barcode: '725272730720',
+    barcode: 'BLK-FV-103',
     name: 'Hydroponic Baby Spinach',
     categoryId: 'cat-1',
     subcategoryId: 'sub-2',
@@ -224,7 +224,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-104',
     sku: 'CC-DB-104',
-    barcode: '890105800106',
+    barcode: 'BLK-DB-104',
     name: 'Amul Taaza Toned Fresh Milk',
     categoryId: 'cat-2',
     subcategoryId: 'sub-3',
@@ -240,7 +240,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-105',
     sku: 'CC-DB-105',
-    barcode: '890105800113',
+    barcode: 'BLK-DB-105',
     name: 'Epigamia Classic Greek Yogurt',
     categoryId: 'cat-2',
     subcategoryId: 'sub-3',
@@ -256,7 +256,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-106',
     sku: 'CC-DB-106',
-    barcode: '890105800120',
+    barcode: 'BLK-DB-106',
     name: 'Farm Fresh Brown Eggs (12 pcs)',
     categoryId: 'cat-2',
     subcategoryId: 'sub-4',
@@ -272,7 +272,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-107',
     sku: 'CC-DB-107',
-    barcode: '890105800137',
+    barcode: 'BLK-DB-107',
     name: 'Amul Pasteurized Butter',
     categoryId: 'cat-2',
     subcategoryId: 'sub-4',
@@ -288,7 +288,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-108',
     sku: 'CC-SM-108',
-    barcode: '890149110186',
+    barcode: 'BLK-SM-108',
     name: "Lay's Classic Salted Potato Chips",
     categoryId: 'cat-3',
     subcategoryId: 'sub-5',
@@ -304,7 +304,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-109',
     sku: 'CC-SM-109',
-    barcode: '890149110193',
+    barcode: 'BLK-SM-109',
     name: "Haldiram's Bikaneri Aloo Bhujia",
     categoryId: 'cat-3',
     subcategoryId: 'sub-6',
@@ -320,7 +320,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-110',
     sku: 'CC-CD-110',
-    barcode: '890176401202',
+    barcode: 'BLK-CD-110',
     name: 'Coca-Cola Zero Sugar Pet Bottle',
     categoryId: 'cat-4',
     subcategoryId: 'sub-7',
@@ -336,7 +336,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-111',
     sku: 'CC-CD-111',
-    barcode: '890176401219',
+    barcode: 'BLK-CD-111',
     name: 'Tropicana 100% Valencia Orange Juice',
     categoryId: 'cat-4',
     subcategoryId: 'sub-8',
@@ -352,7 +352,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-112',
     sku: 'CC-SG-112',
-    barcode: '890172512308',
+    barcode: 'BLK-SG-112',
     name: 'Aashirvaad Shudh Chakki Whole Wheat Atta',
     categoryId: 'cat-5',
     subcategoryId: 'sub-9',
@@ -368,7 +368,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-113',
     sku: 'CC-SG-113',
-    barcode: '890172512315',
+    barcode: 'BLK-SG-113',
     name: 'Tata Sampann Unpolished Toor Dal',
     categoryId: 'cat-5',
     subcategoryId: 'sub-10',
@@ -384,7 +384,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-114',
     sku: 'CC-SG-114',
-    barcode: '890172512322',
+    barcode: 'BLK-SG-114',
     name: 'Fortune Sunlite Refined Sunflower Oil',
     categoryId: 'cat-5',
     subcategoryId: 'sub-10',
@@ -400,7 +400,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-115',
     sku: 'CC-BB-115',
-    barcode: '890106309103',
+    barcode: 'BLK-BB-115',
     name: 'Britannia 100% Whole Wheat Bread',
     categoryId: 'cat-6',
     subcategoryId: 'sub-11',
@@ -416,7 +416,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-116',
     sku: 'CC-BB-116',
-    barcode: '890106309110',
+    barcode: 'BLK-BB-116',
     name: 'Oreo Original Vanilla Creme Cookies',
     categoryId: 'cat-6',
     subcategoryId: 'sub-11',
@@ -432,7 +432,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-117',
     sku: 'CC-TC-117',
-    barcode: '890103084201',
+    barcode: 'BLK-TC-117',
     name: 'Bru Gold Freeze-Dried Instant Coffee',
     categoryId: 'cat-7',
     subcategoryId: 'sub-12',
@@ -448,7 +448,7 @@ export const INITIAL_PRODUCTS = [
   {
     id: 'prd-118',
     sku: 'CC-TC-118',
-    barcode: '890103084218',
+    barcode: 'BLK-TC-118',
     name: 'Red Label Natural Care Spiced Tea',
     categoryId: 'cat-7',
     subcategoryId: 'sub-12',

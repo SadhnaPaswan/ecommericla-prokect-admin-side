@@ -26,6 +26,7 @@ import { useAdmin } from '../context/AdminContext';
 import PageHeader from '../components/common/PageHeader';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
+import ImageDropzone from '../components/common/ImageDropzone';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 
 const EMPTY_CATEGORY = {
@@ -276,16 +277,12 @@ const Categories = () => {
         </DialogTitle>
         <DialogContent sx={{ pt: '20px !important' }}>
           <Stack spacing={2}>
-            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2 }}>
-              <GroceryImage src={form.image} alt={form.name || 'Category'} width={64} height={64} />
-              <TextField
-                fullWidth
-                size="small"
-                label="Category Image URL"
-                value={form.image}
-                onChange={(e) => setForm({ ...form, image: e.target.value })}
-              />
-            </Box>
+            <ImageDropzone
+              value={form.image}
+              onChange={(nextUrl) => setForm({ ...form, image: nextUrl })}
+              label="Category Image URL"
+              previewAlt={form.name || 'Category'}
+            />
             <TextField
               fullWidth
               size="small"

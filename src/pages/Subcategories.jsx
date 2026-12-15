@@ -27,6 +27,7 @@ import { useAdmin } from '../context/AdminContext';
 import PageHeader from '../components/common/PageHeader';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
+import ImageDropzone from '../components/common/ImageDropzone';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 
 const EMPTY_SUB = {
@@ -279,16 +280,12 @@ const Subcategories = () => {
         </DialogTitle>
         <DialogContent sx={{ pt: '20px !important' }}>
           <Stack spacing={2}>
-            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2 }}>
-              <GroceryImage src={form.image} alt={form.name || 'Sub'} width={60} height={60} />
-              <TextField
-                fullWidth
-                size="small"
-                label="Thumbnail URL"
-                value={form.image}
-                onChange={(e) => setForm({ ...form, image: e.target.value })}
-              />
-            </Box>
+            <ImageDropzone
+              value={form.image}
+              onChange={(nextUrl) => setForm({ ...form, image: nextUrl })}
+              label="Thumbnail URL"
+              previewAlt={form.name || 'Subcategory'}
+            />
             <TextField
               fullWidth
               size="small"

@@ -23,11 +23,13 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import SearchIcon from '@mui/icons-material/Search';
+import DragIndicatorOutlinedIcon from '@mui/icons-material/DragIndicatorOutlined';
 
 import { useAdmin } from '../context/AdminContext';
 import PageHeader from '../components/common/PageHeader';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
+import ImageDropzone from '../components/common/ImageDropzone';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { formatNumber } from '../utils/formatters';
 
@@ -57,7 +59,15 @@ const EMPTY_BANNER = {
 };
 
 const Banners = () => {
-  const { banners, categories, addBanner, updateBanner, deleteBanner, toggleBannerStatus } = useAdmin();
+  const {
+    banners,
+    categories,
+    addBanner,
+    updateBanner,
+    deleteBanner,
+    toggleBannerStatus,
+    reorderBanners,
+  } = useAdmin();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -68,6 +78,8 @@ const Banners = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(4);
+  const [draggedBannerId, setDraggedBannerId] = useState(null);
+  const [dragOverBannerId, setDragOverBannerId] = useState(null);
 
   const filteredBanners = useMemo(() => {
     return [...banners]
@@ -199,7 +211,35 @@ const Banners = () => {
         }}
       >
         {paginatedBanners.map((banner) => (
-          <Card key={banner.id} className="admin-card admin-card-hover">
+          <Card
+            key={banner.id}
+            draggable
+            onDragStart={() => setDraggedBannerId(banner.id)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (dragOverBannerId !== banner.id) setDragOverBannerId(banner.id);
+            }}
+            onDragLeave={() => {
+              if (dragOverBannerId === banner.id) setDragOverBannerId(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              reorderBanners(draggedBannerId, banner.id);
+              setDraggedBannerId(null);
+              setDragOverBannerId(null);
+            }}
+            onDragEnd={() => {
+              setDraggedBannerId(null);
+              setDragOverBannerId(null);
+            }}
+            className="admin-card admin-card-hover"
+            sx={{
+              cursor: 'grab',
+              opacity: draggedBannerId === banner.id ? 0.6 : 1,
+              borderColor: dragOverBannerId === banner.id ? '#800000' : undefined,
+              borderStyle: dragOverBannerId === banner.id ? 'dashed' : 'solid',
+            }}
+          >
             <Box sx={{ p: 2, pb: 0 }}>
               <GroceryImage
                 src={banner.image}
@@ -214,6 +254,7 @@ const Banners = () => {
             <CardContent sx={{ p: 2.25 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.25 }}>
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                  <DragIndicatorOutlinedIcon sx={{ fontSize: 18, color: '#8C7E7E' }} />
                   <Chip
                     label={`Slot #${banner.priority}`}
                     size="small"
@@ -294,44 +335,19 @@ const Banners = () => {
         </DialogTitle>
         <DialogContent sx={{ pt: '20px !important' }}>
           <Stack spacing={2}>
-            <Box>
-              <Typography variant="caption" sx={{ fontWeight: 600, color: '#6B6262', display: 'block', mb: 0.75 }}>
-                Image Preview
-              </Typography>
-              <GroceryImage
-                src={form.image}
-                alt={form.title || 'Banner Preview'}
-                width="100%"
-                height={150}
-                borderRadius="8px"
-              />
-              <Box sx={{ display: 'flex', gap: 0.75, mt: 1, flexWrap: 'wrap' }}>
-                {PRESET_BANNERS.map((preset) => (
-                  <Chip
-                    key={preset.label}
-                    label={preset.label}
-                    size="small"
-                    clickable
-                    onClick={() => setForm({ ...form, image: preset.url })}
-                    sx={{
-                      bgcolor: form.image === preset.url ? '#800000' : '#FAF7F7',
-                      color: form.image === preset.url ? '#FFFFFF' : '#5C001F',
-                      fontWeight: 600,
-                    }}
-                  />
-                ))}
-              </Box>
-            </Box>
-
-            <TextField
-              fullWidth
-              size="small"
-              label="Banner Image URL *"
+            <ImageDropzone
               value={form.image}
-              onChange={(e) => setForm({ ...form, image: e.target.value })}
-              error={Boolean(errors.image)}
-              helperText={errors.image}
+              onChange={(nextUrl) => setForm({ ...form, image: nextUrl })}
+              label="Banner Image URL *"
+              previewAlt={form.title || 'Banner Preview'}
+              presets={PRESET_BANNERS}
+              fullWidthPreview
             />
+            {errors.image && (
+              <Typography variant="caption" sx={{ color: '#B91C1C', mt: -1 }}>
+                {errors.image}
+              </Typography>
+            )}
 
             <TextField
               fullWidth
