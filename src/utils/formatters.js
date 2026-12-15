@@ -54,4 +54,10 @@ export const STATUS_STYLES = {
   Cancelled: { bg: '#FEE2E2', color: '#991B1B', border: '#FECACA' },
   Failed: { bg: '#FEE2E2', color: '#991B1B', border: '#FECACA' },
   'Out of Stock': { bg: '#FEE2E2', color: '#991B1B', border: '#FECACA' },
+
+  // Stock Audit Operations (non-green)
+  'Stock In': { bg: '#EEF2FF', color: '#3730A3', border: '#C7D2FE' },
+  'Stock Out': { bg: '#FEE2E2', color: '#991B1B', border: '#FECACA' },
+  'Adjust +': { bg: '#FDF2F2', color: '#800000', border: '#E8C5C5' },
+  'Adjust -': { bg: '#FEF3C7', color: '#92400E', border: '#FDE68A' },
 };

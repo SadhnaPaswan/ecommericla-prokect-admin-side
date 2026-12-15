@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Box,
   Card,
@@ -6,6 +6,7 @@ import {
   Tabs,
   Tab,
   TextField,
+  MenuItem,
   Button,
   Typography,
   Dialog,
@@ -16,11 +17,21 @@ import {
   Stack,
   Chip,
   LinearProgress,
+  Switch,
+  FormControlLabel,
+  Alert,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import { DataGrid } from '@mui/x-data-grid';
 import SearchIcon from '@mui/icons-material/Search';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import QrCodeScannerOutlinedIcon from '@mui/icons-material/QrCodeScannerOutlined';
+import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
+import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
+import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded';
+import RemoveCircleOutlineRoundedIcon from '@mui/icons-material/RemoveCircleOutlineRounded';
+import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 
 import { useAdmin } from '../context/AdminContext';
 import PageHeader from '../components/common/PageHeader';
@@ -28,28 +39,70 @@ import StatCard from '../components/common/StatCard';
 import StatusChip from '../components/common/StatusChip';
 import GroceryImage from '../components/common/GroceryImage';
 import Code128Barcode from '../components/common/Code128Barcode';
+import CameraBarcodeScanner from '../components/common/CameraBarcodeScanner';
 import { getStockStatus } from '../utils/formatters';
 import { sanitizeCode128Input, isValidCode128 } from '../utils/barcode';
 
+const OPERATION_OPTIONS = [
+  { value: 'stock_in', label: 'Stock In (+)' },
+  { value: 'stock_out', label: 'Stock Out (-)' },
+  { value: 'adjust_add', label: 'Adjust (+)' },
+  { value: 'adjust_remove', label: 'Adjust (-)' },
+];
+
+const REASON_PRESETS = {
+  stock_in: ['Supplier GRN received', 'Warehouse transfer in', 'Return restock'],
+  stock_out: ['Order fulfillment dispatch', 'Store transfer out', 'Bulk B2B order'],
+  adjust_add: ['Cycle count audit surplus', 'Found misplaced stock'],
+  adjust_remove: ['Damaged pack write-off', 'Expired stock removal', 'Audit shortage'],
+};
+
 const Inventory = () => {
-  const { products, categories, updateProductStock, showToast } = useAdmin();
+  const { products, categories, stockLogs, adjustProductStock, showToast } = useAdmin();
 
   const [tab, setTab] = useState('All');
   const [search, setSearch] = useState('');
-  const [editingItem, setEditingItem] = useState(null);
-  const [stockQty, setStockQty] = useState('');
-  const [reorderLevel, setReorderLevel] = useState('');
-  const [error, setError] = useState('');
+  const [logOpFilter, setLogOpFilter] = useState('all');
+  const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 6 });
+  const [logPaginationModel, setLogPaginationModel] = useState({ page: 0, pageSize: 6 });
+  const [hoveredCard, setHoveredCard] = useState(null);
+
+  // Stock Operation Dialog state
+  const [editingProductId, setEditingProductId] = useState(null);
+  const [operation, setOperation] = useState('stock_in');
+  const [opQuantity, setOpQuantity] = useState('10');
+  const [opReason, setOpReason] = useState('');
+  const [reorderLevel, setReorderLevel] = useState('15');
+  const [opError, setOpError] = useState('');
+
+  // Scan Dialog state (USB / Rapid Keyboard + Camera + Continuous Scan)
   const [scanOpen, setScanOpen] = useState(false);
+  const [scanMode, setScanMode] = useState('keyboard'); // 'keyboard' | 'camera'
   const [scanInput, setScanInput] = useState('');
   const [scanError, setScanError] = useState('');
-  const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 6 });
-  const [hoveredCard, setHoveredCard] = useState(null);
-  const activeCard = hoveredCard || tab;
+  const [continuousScan, setContinuousScan] = useState(false);
+
+  const scanInputRef = useRef(null);
+  const scanTimerRef = useRef(null);
+  const lastScanRef = useRef({ code: '', time: 0 });
+
+  const editingItem = useMemo(
+    () => products.find((p) => p.id === editingProductId) || null,
+    [products, editingProductId]
+  );
+
+  const activeCard = hoveredCard || (tab === 'Audit Log' ? 'All' : tab);
+
+  useEffect(() => {
+    return () => {
+      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    };
+  }, []);
 
   const handleTabChange = (nextTab) => {
     setTab(nextTab);
     setPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
+    setLogPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
   };
 
   const categoryMap = useMemo(() => {
@@ -78,6 +131,7 @@ const Inventory = () => {
   }, [products]);
 
   const filteredRows = useMemo(() => {
+    if (tab === 'Audit Log') return [];
     return products
       .map((p) => ({
         ...p,
@@ -97,24 +151,34 @@ const Inventory = () => {
       });
   }, [products, categoryMap, tab, search]);
 
-  const openUpdateDialog = (item) => {
-    setEditingItem(item);
-    setStockQty(String(item.stock));
+  const filteredLogs = useMemo(() => {
+    return stockLogs.filter((log) => {
+      const q = search.trim().toLowerCase();
+      const matchesOp = logOpFilter === 'all' || log.operation === logOpFilter;
+      const matchesSearch =
+        !q ||
+        log.productName.toLowerCase().includes(q) ||
+        log.sku.toLowerCase().includes(q) ||
+        log.barcode.toLowerCase().includes(q) ||
+        log.reason.toLowerCase().includes(q);
+      return matchesOp && matchesSearch;
+    });
+  }, [stockLogs, search, logOpFilter]);
+
+  const openStockOpsDialog = (item, defaultOp = 'stock_in') => {
+    setEditingProductId(item.id);
+    setOperation(defaultOp);
+    setOpQuantity('10');
+    setOpReason('');
     setReorderLevel(String(item.reorderLevel ?? 15));
-    setError('');
+    setOpError('');
   };
 
-  const handleStockUpdate = () => {
-    if (stockQty === '' || Number(stockQty) < 0) {
-      setError('Stock quantity must be 0 or greater.');
-      return;
-    }
-    if (reorderLevel === '' || Number(reorderLevel) < 1) {
-      setError('Reorder threshold must be at least 1.');
-      return;
-    }
-    updateProductStock(editingItem.id, Number(stockQty), Number(reorderLevel));
-    setEditingItem(null);
+  const openScanDialog = (mode = 'keyboard') => {
+    setScanMode(mode);
+    setScanInput('');
+    setScanError('');
+    setScanOpen(true);
   };
 
   const handleScanLookup = (codeToCheck) => {
@@ -123,21 +187,99 @@ const Inventory = () => {
       setScanError('Enter or scan a valid Code 128 barcode (min 3 characters).');
       return;
     }
+
+    // 600ms double-scan cooldown guard
+    const now = Date.now();
+    if (lastScanRef.current.code === clean && now - lastScanRef.current.time < 600) {
+      return;
+    }
+    lastScanRef.current = { code: clean, time: now };
+
     const matched = products.find(
       (p) => (p.barcode || '').toLowerCase() === clean.toLowerCase()
     );
+
     if (!matched) {
-      setScanError(`No product mapped to Code 128 "${clean}".`);
+      setScanError(`Product not found. No SKU mapped to "${clean}".`);
       return;
     }
+
+    // Inactive Product Guard
+    if (matched.status !== 'Active') {
+      setScanError(
+        `Product "${matched.name}" (${matched.barcode}) is Inactive. Activate it in Products before stock changes.`
+      );
+      showToast('Scanned product is Inactive.', 'warning');
+      return;
+    }
+
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     setScanError('');
     setScanOpen(false);
     setScanInput('');
-    openUpdateDialog(matched);
+    openStockOpsDialog(matched, 'stock_in');
     showToast(`Matched ${matched.name} (${matched.sku}) via Code 128 scan.`, 'info');
   };
 
-  const columns = [
+  const handleScanInputChange = (rawVal) => {
+    const cleaned = sanitizeCode128Input(rawVal);
+    setScanInput(cleaned);
+    setScanError('');
+
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    const trimmed = cleaned.trim();
+    if (trimmed.length >= 6) {
+      // Auto-detect rapid USB scanner burst after 500ms pause if exact match exists
+      scanTimerRef.current = setTimeout(() => {
+        const exact = products.find(
+          (p) => (p.barcode || '').toLowerCase() === trimmed.toLowerCase()
+        );
+        if (exact) {
+          handleScanLookup(trimmed);
+        }
+      }, 500);
+    }
+  };
+
+  const handleApplyStockOperation = () => {
+    if (!editingItem) return;
+    const qty = Number(opQuantity);
+    if (!opQuantity || Number.isNaN(qty) || qty < 1) {
+      setOpError('Please enter a valid quantity (at least 1).');
+      return;
+    }
+    if (reorderLevel === '' || Number(reorderLevel) < 1) {
+      setOpError('Reorder threshold must be at least 1.');
+      return;
+    }
+
+    const result = adjustProductStock({
+      productId: editingItem.id,
+      operation,
+      quantity: qty,
+      reason: opReason,
+      reorderLevel: Number(reorderLevel),
+    });
+
+    if (!result.ok) {
+      setOpError(result.message);
+      return;
+    }
+
+    setOpError('');
+    if (continuousScan) {
+      setEditingProductId(null);
+      setScanMode('keyboard');
+      setScanInput('');
+      setScanError('');
+      setScanOpen(true);
+      setTimeout(() => scanInputRef.current?.focus(), 80);
+    } else {
+      setEditingProductId(null);
+    }
+  };
+
+  const inventoryColumns = [
     {
       field: 'name',
       headerName: 'SKU & Product',
@@ -146,11 +288,11 @@ const Inventory = () => {
       renderCell: (params) => (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 0.75 }}>
           <GroceryImage src={params.row.image} alt={params.row.name} width={42} height={42} />
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+          <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0 }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.3 }} noWrap>
               {params.row.name}
             </Typography>
-            <Typography variant="caption" sx={{ color: '#6B6262' }}>
+            <Typography variant="caption" sx={{ color: '#6B6262', lineHeight: 1.3, mt: 0.15 }} noWrap>
               {params.row.sku} • {params.row.unit}
             </Typography>
           </Box>
@@ -210,25 +352,94 @@ const Inventory = () => {
     {
       field: 'stockState',
       headerName: 'Stock Health',
-      width: 140,
+      width: 135,
       renderCell: (params) => <StatusChip status={params.value} />,
     },
     {
       field: 'actions',
-      headerName: 'Update Stock',
-      width: 140,
+      headerName: 'Stock Ops',
+      width: 145,
       sortable: false,
       renderCell: (params) => (
         <Button
           size="small"
           variant="outlined"
           startIcon={<EditRoundedIcon fontSize="small" />}
-          onClick={() => openUpdateDialog(params.row)}
+          onClick={() => openStockOpsDialog(params.row, 'stock_in')}
           sx={{ py: 0.4, fontSize: '0.75rem' }}
         >
-          Restock
+          In / Out
         </Button>
       ),
+    },
+  ];
+
+  const auditLogColumns = [
+    {
+      field: 'timestamp',
+      headerName: 'Date & Time',
+      width: 165,
+    },
+    {
+      field: 'productName',
+      headerName: 'Product',
+      flex: 1.3,
+      minWidth: 210,
+      renderCell: (params) => (
+        <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', minWidth: 0 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.3 }} noWrap>
+            {params.row.productName}
+          </Typography>
+          <Typography variant="caption" sx={{ color: '#6B6262', lineHeight: 1.3, mt: 0.15 }} noWrap>
+            {params.row.sku} • {params.row.barcode}
+          </Typography>
+        </Box>
+      ),
+    },
+    {
+      field: 'operation',
+      headerName: 'Operation',
+      width: 120,
+      renderCell: (params) => <StatusChip status={params.value} />,
+    },
+    {
+      field: 'quantity',
+      headerName: 'Qty',
+      width: 85,
+      renderCell: (params) => {
+        const isMinus =
+          params.row.operation === 'Stock Out' || params.row.operation === 'Adjust -';
+        return (
+          <Typography
+            variant="body2"
+            className="tabular-nums"
+            sx={{ fontWeight: 700, color: isMinus ? '#991B1B' : '#3730A3' }}
+          >
+            {isMinus ? `-${params.value}` : `+${params.value}`}
+          </Typography>
+        );
+      },
+    },
+    {
+      field: 'newStock',
+      headerName: 'Stock Change',
+      width: 130,
+      renderCell: (params) => (
+        <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
+          {params.row.previousStock} → {params.row.newStock}
+        </Typography>
+      ),
+    },
+    {
+      field: 'reason',
+      headerName: 'Reason',
+      flex: 1.1,
+      minWidth: 180,
+    },
+    {
+      field: 'performedBy',
+      headerName: 'Updated By',
+      width: 150,
     },
   ];
 
@@ -236,20 +447,25 @@ const Inventory = () => {
     <Box>
       <PageHeader
         title="Inventory"
-        subtitle="Track stock levels, scan Code 128 barcodes, and restock quantities."
+        subtitle="Stock In/Out operations, USB & camera Code 128 scanning, and audit log."
         breadcrumbs={[{ label: 'Inventory' }]}
         action={
-          <Button
-            variant="contained"
-            startIcon={<QrCodeScannerOutlinedIcon />}
-            onClick={() => {
-              setScanInput('');
-              setScanError('');
-              setScanOpen(true);
-            }}
-          >
-            Scan Code 128
-          </Button>
+          <>
+            <Button
+              variant="outlined"
+              startIcon={<PhotoCameraOutlinedIcon />}
+              onClick={() => openScanDialog('camera')}
+            >
+              Camera Scan
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<QrCodeScannerOutlinedIcon />}
+              onClick={() => openScanDialog('keyboard')}
+            >
+              Scan Code 128
+            </Button>
+          </>
         }
       />
 
@@ -308,13 +524,14 @@ const Inventory = () => {
               { label: 'In Stock', count: inventoryStats.inStock },
               { label: 'Low Stock', count: inventoryStats.lowStock },
               { label: 'Out of Stock', count: inventoryStats.outOfStock },
+              { label: 'Audit Log', title: 'Stock Audit Log', count: stockLogs.length },
             ].map((item) => (
               <Tab
                 key={item.label}
                 value={item.label}
                 label={
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.9 }}>
-                    <span>{item.label}</span>
+                    <span>{item.title || item.label}</span>
                     <Chip
                       label={item.count}
                       size="small"
@@ -333,162 +550,403 @@ const Inventory = () => {
           </Tabs>
         </Box>
 
-        <CardContent sx={{ p: 2.5 }}>
-          <TextField
-            size="small"
-            fullWidth
-            placeholder="Scan or search Code 128 barcode, SKU, product, or category..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                const q = search.trim().toLowerCase();
-                const exact = products.find(
-                  (p) => (p.barcode || '').toLowerCase() === q || p.sku.toLowerCase() === q
-                );
-                if (exact) openUpdateDialog(exact);
+        <CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            sx={{ mb: 2.5 }}
+            alignItems={{ sm: 'center' }}
+          >
+            <TextField
+              size="small"
+              fullWidth
+              placeholder={
+                tab === 'Audit Log'
+                  ? 'Search audit logs by product, SKU, barcode, or reason...'
+                  : 'Scan or search Code 128 barcode, SKU, product, or category...'
               }
-            }}
-            sx={{ mb: 2.5, maxWidth: { xs: '100%', sm: 460 } }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" sx={{ color: '#8C7E7E' }} />
-                </InputAdornment>
-              ),
-            }}
-          />
-
-          <Box sx={{ height: 500, width: '100%' }}>
-            <DataGrid
-              rows={filteredRows}
-              columns={columns}
-              rowHeight={64}
-              paginationModel={paginationModel}
-              onPaginationModelChange={setPaginationModel}
-              pageSizeOptions={[6, 10, 18]}
-              disableRowSelectionOnClick
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
+                setLogPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && tab !== 'Audit Log') {
+                  const q = search.trim().toLowerCase();
+                  const exact = products.find(
+                    (p) => (p.barcode || '').toLowerCase() === q || p.sku.toLowerCase() === q
+                  );
+                  if (exact) {
+                    if (exact.status !== 'Active') {
+                      showToast(`"${exact.name}" is Inactive.`, 'warning');
+                    } else {
+                      openStockOpsDialog(exact, 'stock_in');
+                    }
+                  }
+                }
+              }}
+              sx={{ flex: 1, maxWidth: { xs: '100%', sm: 480 } }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" sx={{ color: '#8C7E7E' }} />
+                  </InputAdornment>
+                ),
+              }}
             />
+
+            {tab === 'Audit Log' && (
+              <TextField
+                select
+                size="small"
+                label="Operation"
+                value={logOpFilter}
+                onChange={(e) => {
+                  setLogOpFilter(e.target.value);
+                  setLogPaginationModel((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
+                }}
+                sx={{ minWidth: { xs: '100%', sm: 165 } }}
+              >
+                <MenuItem value="all">All Operations</MenuItem>
+                <MenuItem value="Stock In">Stock In</MenuItem>
+                <MenuItem value="Stock Out">Stock Out</MenuItem>
+                <MenuItem value="Adjust +">Adjust +</MenuItem>
+                <MenuItem value="Adjust -">Adjust -</MenuItem>
+              </TextField>
+            )}
+          </Stack>
+
+          <Box sx={{ height: 480, width: '100%' }}>
+            {tab === 'Audit Log' ? (
+              <DataGrid
+                rows={filteredLogs}
+                columns={auditLogColumns}
+                rowHeight={60}
+                paginationModel={logPaginationModel}
+                onPaginationModelChange={setLogPaginationModel}
+                pageSizeOptions={[6, 10, 20]}
+                disableRowSelectionOnClick
+              />
+            ) : (
+              <DataGrid
+                rows={filteredRows}
+                columns={inventoryColumns}
+                rowHeight={64}
+                paginationModel={paginationModel}
+                onPaginationModelChange={setPaginationModel}
+                pageSizeOptions={[6, 10, 18]}
+                disableRowSelectionOnClick
+              />
+            )}
           </Box>
         </CardContent>
       </Card>
 
-      {/* Restock Dialog */}
-      <Dialog open={Boolean(editingItem)} onClose={() => setEditingItem(null)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, borderBottom: '1px solid #EAEAEA' }}>
-          Update Stock Level
+      {/* Stock In / Stock Out / Stock Adjustment Dialog */}
+      <Dialog
+        open={Boolean(editingItem)}
+        onClose={() => setEditingProductId(null)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle
+          sx={{
+            fontWeight: 700,
+            borderBottom: '1px solid #EAEAEA',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
+          <span>Stock Operations (In / Out / Adjust)</span>
+          <FormControlLabel
+            control={
+              <Switch
+                size="small"
+                checked={continuousScan}
+                onChange={(e) => setContinuousScan(e.target.checked)}
+              />
+            }
+            label={<Typography variant="caption" sx={{ fontWeight: 600 }}>Continuous Scan</Typography>}
+            sx={{ mr: 0 }}
+          />
         </DialogTitle>
+
         <DialogContent sx={{ pt: '20px !important' }}>
           {editingItem && (
             <Stack spacing={2}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, bgcolor: '#FAF7F7', borderRadius: '10px' }}>
-                <GroceryImage src={editingItem.image} alt={editingItem.name} width={44} height={44} />
-                <Box>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                    {editingItem.name}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {editingItem.sku} • Current: {editingItem.stock} units
-                  </Typography>
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexDirection: { xs: 'column', sm: 'row' },
+                  alignItems: { xs: 'flex-start', sm: 'center' },
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  p: 1.5,
+                  bgcolor: '#FAF7F7',
+                  borderRadius: '10px',
+                  border: '1px solid #EAEAEA',
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  <GroceryImage src={editingItem.image} alt={editingItem.name} width={44} height={44} />
+                  <Box>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                      {editingItem.name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {editingItem.sku} • Current Stock:{' '}
+                      <strong className="tabular-nums" style={{ color: '#800000' }}>
+                        {editingItem.stock} units
+                      </strong>
+                    </Typography>
+                  </Box>
                 </Box>
+                {editingItem.barcode && <Code128Barcode value={editingItem.barcode} compact />}
               </Box>
 
-              {editingItem.barcode && (
-                <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                  <Code128Barcode value={editingItem.barcode} height={38} />
-                </Box>
-              )}
+              {/* Operation Selector */}
+              <Box>
+                <Typography variant="caption" sx={{ fontWeight: 600, color: '#6B6262', display: 'block', mb: 0.75 }}>
+                  Select Operation
+                </Typography>
+                <ToggleButtonGroup
+                  exclusive
+                  fullWidth
+                  size="small"
+                  value={operation}
+                  onChange={(_, val) => {
+                    if (val) {
+                      setOperation(val);
+                      setOpError('');
+                    }
+                  }}
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' },
+                    '& .MuiToggleButton-root': {
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      fontSize: '0.78rem',
+                      py: 0.85,
+                      borderColor: '#EAEAEA',
+                      '&.Mui-selected': {
+                        bgcolor: '#800000',
+                        color: '#FFFFFF',
+                        '&:hover': { bgcolor: '#5C001F' },
+                      },
+                    },
+                  }}
+                >
+                  {OPERATION_OPTIONS.map((opt) => (
+                    <ToggleButton key={opt.value} value={opt.value}>
+                      {opt.value === 'stock_in' && <AddCircleOutlineRoundedIcon sx={{ fontSize: 15, mr: 0.5 }} />}
+                      {opt.value === 'stock_out' && <RemoveCircleOutlineRoundedIcon sx={{ fontSize: 15, mr: 0.5 }} />}
+                      {(opt.value === 'adjust_add' || opt.value === 'adjust_remove') && (
+                        <TuneRoundedIcon sx={{ fontSize: 15, mr: 0.5 }} />
+                      )}
+                      {opt.label}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+              </Box>
 
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                {[10, 25, 50, 100].map((qty) => (
+              {/* Quick Quantity Chips */}
+              <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
+                <Typography variant="caption" sx={{ color: '#6B6262', mr: 0.5 }}>
+                  Quick Qty:
+                </Typography>
+                {[1, 5, 10, 25, 50].map((qty) => (
                   <Chip
                     key={qty}
-                    label={`+${qty} units`}
+                    label={`${qty} units`}
+                    size="small"
                     clickable
-                    onClick={() => setStockQty(String(Number(stockQty || 0) + qty))}
-                    sx={{ bgcolor: '#FDF2F2', color: '#800000', fontWeight: 700 }}
+                    onClick={() => {
+                      setOpQuantity(String(qty));
+                      setOpError('');
+                    }}
+                    sx={{
+                      bgcolor: Number(opQuantity) === qty ? '#800000' : '#FDF2F2',
+                      color: Number(opQuantity) === qty ? '#FFFFFF' : '#800000',
+                      fontWeight: 700,
+                    }}
                   />
                 ))}
               </Box>
 
-              <TextField
-                fullWidth
-                size="small"
-                type="number"
-                label="New Available Stock *"
-                value={stockQty}
-                onChange={(e) => {
-                  setStockQty(e.target.value);
-                  setError('');
-                }}
-                error={Boolean(error)}
-                helperText={error}
-              />
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="number"
+                  label={
+                    operation === 'stock_out' || operation === 'adjust_remove'
+                      ? 'Quantity to Remove *'
+                      : 'Quantity to Add *'
+                  }
+                  value={opQuantity}
+                  onChange={(e) => {
+                    setOpQuantity(e.target.value);
+                    setOpError('');
+                  }}
+                  error={Boolean(opError)}
+                  helperText={
+                    opError ||
+                    `Projected stock: ${
+                      operation === 'stock_out' || operation === 'adjust_remove'
+                        ? Math.max(0, editingItem.stock - Number(opQuantity || 0))
+                        : editingItem.stock + Number(opQuantity || 0)
+                    } units`
+                  }
+                />
 
-              <TextField
-                fullWidth
-                size="small"
-                type="number"
-                label="Low Stock Alert Threshold *"
-                value={reorderLevel}
-                onChange={(e) => setReorderLevel(e.target.value)}
-              />
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="number"
+                  label="Low Stock Alert Threshold *"
+                  value={reorderLevel}
+                  onChange={(e) => setReorderLevel(e.target.value)}
+                />
+              </Box>
+
+              <Box>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Audit Reason / Note"
+                  placeholder={REASON_PRESETS[operation]?.[0] || 'Reason for stock movement'}
+                  value={opReason}
+                  onChange={(e) => setOpReason(e.target.value)}
+                />
+                <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mt: 0.75 }}>
+                  {(REASON_PRESETS[operation] || []).map((preset) => (
+                    <Chip
+                      key={preset}
+                      size="small"
+                      label={preset}
+                      clickable
+                      onClick={() => setOpReason(preset)}
+                      sx={{ fontSize: '0.7rem', bgcolor: '#FAF7F7', color: '#5C001F' }}
+                    />
+                  ))}
+                </Box>
+              </Box>
             </Stack>
           )}
         </DialogContent>
+
         <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #EAEAEA' }}>
-          <Button onClick={() => setEditingItem(null)} variant="outlined" color="inherit">
+          <Button onClick={() => setEditingProductId(null)} variant="outlined" color="inherit">
             Cancel
           </Button>
-          <Button onClick={handleStockUpdate} variant="contained">
-            Save Stock
+          <Button onClick={handleApplyStockOperation} variant="contained">
+            {continuousScan ? 'Apply & Scan Next' : 'Apply Stock Update'}
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* Blinkit-style Scan Code 128 to Restock Dialog */}
+      {/* Scan Code 128 Dialog (USB Rapid Auto-Detect + Live Camera Scanner) */}
       <Dialog open={scanOpen} onClose={() => setScanOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, borderBottom: '1px solid #EAEAEA' }}>
+        <DialogTitle sx={{ fontWeight: 700, borderBottom: '1px solid #EAEAEA', pb: 1.5 }}>
           Scan Code 128 Barcode
         </DialogTitle>
-        <DialogContent sx={{ pt: '20px !important' }}>
-          <Stack spacing={2}>
-            <Typography variant="body2" color="text.secondary">
-              Use a USB/Bluetooth barcode scanner or enter a Code 128 barcode to jump directly to restocking.
-            </Typography>
-            <TextField
-              autoFocus
-              fullWidth
-              size="small"
-              label="Code 128 Barcode"
-              placeholder="e.g. BLK-FV-101"
-              value={scanInput}
-              onChange={(e) => {
-                setScanInput(sanitizeCode128Input(e.target.value));
-                setScanError('');
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleScanLookup(scanInput);
-              }}
-              error={Boolean(scanError)}
-              helperText={scanError}
-            />
 
-            {isValidCode128(scanInput) && (
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <Code128Barcode value={scanInput} height={38} />
-              </Box>
+        <Box sx={{ borderBottom: '1px solid #EAEAEA', px: 2 }}>
+          <Tabs
+            value={scanMode}
+            onChange={(_, v) => {
+              setScanMode(v);
+              setScanError('');
+            }}
+            variant="fullWidth"
+          >
+            <Tab
+              value="keyboard"
+              icon={<KeyboardOutlinedIcon sx={{ fontSize: 18 }} />}
+              iconPosition="start"
+              label="USB / Manual"
+            />
+            <Tab
+              value="camera"
+              icon={<PhotoCameraOutlinedIcon sx={{ fontSize: 18 }} />}
+              iconPosition="start"
+              label="Camera Scan"
+            />
+          </Tabs>
+        </Box>
+
+        <DialogContent sx={{ pt: '18px !important' }}>
+          <Stack spacing={2}>
+            {scanMode === 'keyboard' ? (
+              <>
+                <Typography variant="body2" color="text.secondary">
+                  Scan with a USB/Bluetooth barcode gun (auto-detects after 500ms or Enter) or type a Code 128 value.
+                </Typography>
+                <TextField
+                  inputRef={scanInputRef}
+                  autoFocus
+                  fullWidth
+                  size="small"
+                  label="Code 128 Barcode"
+                  placeholder="e.g. BLK-FV-101"
+                  value={scanInput}
+                  onChange={(e) => handleScanInputChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleScanLookup(scanInput);
+                    }
+                  }}
+                  error={Boolean(scanError)}
+                  helperText={scanError}
+                />
+
+                {isValidCode128(scanInput) && (
+                  <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                    <Code128Barcode value={scanInput} height={38} />
+                  </Box>
+                )}
+              </>
+            ) : (
+              <>
+                <CameraBarcodeScanner
+                  active={scanOpen && scanMode === 'camera'}
+                  onScan={(decodedText) => handleScanLookup(decodedText)}
+                />
+                {scanError && (
+                  <Alert severity="error" sx={{ borderRadius: '8px', fontSize: '0.8rem' }}>
+                    {scanError}
+                  </Alert>
+                )}
+              </>
             )}
+
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={continuousScan}
+                  onChange={(e) => setContinuousScan(e.target.checked)}
+                />
+              }
+              label={
+                <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                  Continuous scan mode (auto-return here after stock update)
+                </Typography>
+              }
+            />
 
             <Box>
               <Typography variant="caption" sx={{ color: '#6B6262', fontWeight: 600, display: 'block', mb: 0.75 }}>
-                Quick Test Barcodes (click to scan):
+                Quick Test Barcodes (click to test scan & inactive guard):
               </Typography>
               <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-                {products.slice(0, 4).map((p) => (
+                {products.slice(0, 3).map((p) => (
                   <Chip
                     key={p.id}
                     size="small"
@@ -498,6 +956,19 @@ const Inventory = () => {
                     sx={{ bgcolor: '#FDF2F2', color: '#800000', fontWeight: 600, fontSize: '0.72rem' }}
                   />
                 ))}
+                {products
+                  .filter((p) => p.status === 'Inactive')
+                  .slice(0, 1)
+                  .map((p) => (
+                    <Chip
+                      key={p.id}
+                      size="small"
+                      clickable
+                      label={`${p.barcode} (Inactive)`}
+                      onClick={() => handleScanLookup(p.barcode)}
+                      sx={{ bgcolor: '#F3F4F6', color: '#4B5563', fontWeight: 600, fontSize: '0.72rem' }}
+                    />
+                  ))}
               </Box>
             </Box>
           </Stack>
@@ -506,9 +977,11 @@ const Inventory = () => {
           <Button onClick={() => setScanOpen(false)} variant="outlined" color="inherit">
             Close
           </Button>
-          <Button onClick={() => handleScanLookup(scanInput)} variant="contained">
-            Find & Restock
-          </Button>
+          {scanMode === 'keyboard' && (
+            <Button onClick={() => handleScanLookup(scanInput)} variant="contained">
+              Find Product
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
     </Box>

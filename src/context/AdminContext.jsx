@@ -12,6 +12,7 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_ADMIN_PROFILE,
   INITIAL_SETTINGS,
+  INITIAL_STOCK_LOGS,
 } from '../data/mockData';
 
 const AdminContext = createContext(null);
@@ -29,6 +30,7 @@ export const AdminProvider = ({ children }) => {
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [adminProfile, setAdminProfile] = useState(INITIAL_ADMIN_PROFILE);
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
+  const [stockLogs, setStockLogs] = useState(INITIAL_STOCK_LOGS);
   const [resetVersion, setResetVersion] = useState(0);
 
   const [globalSearch, setGlobalSearch] = useState('');
@@ -70,19 +72,133 @@ export const AdminProvider = ({ children }) => {
     showToast(`Product "${target?.name || id}" deleted.`, 'warning');
   };
 
+  const formatLogTimestamp = () => {
+    const now = new Date();
+    const datePart = now.toISOString().slice(0, 10);
+    const timePart = now.toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    return `${datePart} ${timePart}`;
+  };
+
   const updateProductStock = (id, newStock, reorderLevel) => {
+    const target = products.find((p) => p.id === id);
+    if (!target) return;
+    const nextQty = Number(newStock);
+    const diff = nextQty - target.stock;
+
     setProducts((prev) =>
       prev.map((item) =>
         item.id === id
           ? {
               ...item,
-              stock: Number(newStock),
+              stock: nextQty,
               ...(reorderLevel !== undefined ? { reorderLevel: Number(reorderLevel) } : {}),
             }
           : item
       )
     );
+
+    if (diff !== 0) {
+      const logEntry = {
+        id: `log-${Date.now().toString().slice(-6)}`,
+        timestamp: formatLogTimestamp(),
+        productId: target.id,
+        productName: target.name,
+        sku: target.sku,
+        barcode: target.barcode || '—',
+        operation: diff > 0 ? 'Adjust +' : 'Adjust -',
+        quantity: Math.abs(diff),
+        previousStock: target.stock,
+        newStock: nextQty,
+        reason: 'Manual stock count update',
+        performedBy: adminProfile.fullName,
+      };
+      setStockLogs((prev) => [logEntry, ...prev]);
+    }
     showToast('Inventory stock updated.', 'success');
+  };
+
+  const adjustProductStock = ({
+    productId,
+    operation,
+    quantity,
+    reason = '',
+    reorderLevel,
+  }) => {
+    const target = products.find((p) => p.id === productId);
+    if (!target) {
+      return { ok: false, message: 'Product not found.' };
+    }
+    if (target.status !== 'Active') {
+      showToast(`"${target.name}" is inactive. Activate it before updating stock.`, 'warning');
+      return { ok: false, message: 'Product is inactive.' };
+    }
+
+    const qty = Number(quantity);
+    if (!Number.isFinite(qty) || qty < 1) {
+      return { ok: false, message: 'Please enter a valid quantity (min 1).' };
+    }
+
+    const isSubtraction = operation === 'stock_out' || operation === 'adjust_remove';
+    if (isSubtraction && qty > target.stock) {
+      const msg = `Insufficient stock! Only ${target.stock} units available.`;
+      showToast(msg, 'error');
+      return { ok: false, message: msg };
+    }
+
+    const nextStock = isSubtraction ? target.stock - qty : target.stock + qty;
+    const opLabels = {
+      stock_in: 'Stock In',
+      stock_out: 'Stock Out',
+      adjust_add: 'Adjust +',
+      adjust_remove: 'Adjust -',
+    };
+    const defaultReasons = {
+      stock_in: 'Supplier stock received',
+      stock_out: 'Order / dispatch stock out',
+      adjust_add: 'Audit surplus addition',
+      adjust_remove: 'Damage / audit write-off',
+    };
+
+    setProducts((prev) =>
+      prev.map((item) =>
+        item.id === productId
+          ? {
+              ...item,
+              stock: nextStock,
+              ...(reorderLevel !== undefined ? { reorderLevel: Number(reorderLevel) } : {}),
+            }
+          : item
+      )
+    );
+
+    const logEntry = {
+      id: `log-${Date.now().toString().slice(-6)}`,
+      timestamp: formatLogTimestamp(),
+      productId: target.id,
+      productName: target.name,
+      sku: target.sku,
+      barcode: target.barcode || '—',
+      operation: opLabels[operation] || 'Adjust +',
+      quantity: qty,
+      previousStock: target.stock,
+      newStock: nextStock,
+      reason: reason.trim() || defaultReasons[operation] || 'Stock adjustment',
+      performedBy: adminProfile.fullName,
+    };
+
+    setStockLogs((prev) => [logEntry, ...prev]);
+
+    const verb = isSubtraction ? 'decreased' : 'increased';
+    showToast(
+      `${target.sku} stock ${verb} by ${qty}. New stock: ${nextStock}`,
+      'success'
+    );
+
+    return { ok: true, newStock: nextStock, logEntry };
   };
 
   // Categories CRUD
@@ -364,6 +480,7 @@ export const AdminProvider = ({ children }) => {
     setNotifications(INITIAL_NOTIFICATIONS);
     setAdminProfile(INITIAL_ADMIN_PROFILE);
     setSettings(INITIAL_SETTINGS);
+    setStockLogs(INITIAL_STOCK_LOGS);
     setGlobalSearch('');
     setResetVersion((v) => v + 1);
     showToast('Demo dataset restored to initial state.', 'info');
@@ -384,6 +501,7 @@ export const AdminProvider = ({ children }) => {
         notifications,
         adminProfile,
         settings,
+        stockLogs,
         resetVersion,
         globalSearch,
         setGlobalSearch,
@@ -394,6 +512,7 @@ export const AdminProvider = ({ children }) => {
         updateProduct,
         deleteProduct,
         updateProductStock,
+        adjustProductStock,
         addCategory,
         updateCategory,
         deleteCategory,
